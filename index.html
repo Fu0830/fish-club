@@ -34,10 +34,11 @@ body{display:block;overflow-y:auto;overflow-x:hidden;}
 .bg-overlay{position:absolute;inset:0;background:radial-gradient(120% 80% at 50% 20%,rgba(255,255,255,.10),transparent 60%),linear-gradient(180deg,rgba(0,0,0,.08),rgba(0,0,0,.18));}
 
 /* 漂浮光斑 */
+.softlight{position:absolute;inset:0;pointer-events:none;background:linear-gradient(135deg,rgba(255,255,255,.40) 0%,rgba(255,255,255,.16) 22%,rgba(255,255,255,0) 46%),linear-gradient(315deg,rgba(255,232,198,.34) 0%,rgba(255,232,198,.12) 26%,rgba(255,232,198,0) 52%);}
 .glow{position:absolute;inset:0;overflow:hidden;pointer-events:none;}
-.glow span{position:absolute;border-radius:50%;filter:blur(40px);opacity:.35;animation:drift 12s ease-in-out infinite alternate;}
-.glow span:nth-child(1){width:340px;height:340px;background:#fff;top:-80px;left:-60px;}
-.glow span:nth-child(2){width:280px;height:280px;background:#ffe9c9;bottom:10%;right:-80px;animation-delay:-4s;}
+.glow span{position:absolute;border-radius:50%;animation:drift 12s ease-in-out infinite alternate;}
+.glow span:nth-child(1){width:520px;height:520px;background:radial-gradient(circle,rgba(255,255,255,.55) 0%,rgba(255,255,255,.28) 38%,rgba(255,255,255,0) 70%);top:-160px;left:-140px;}
+.glow span:nth-child(2){width:460px;height:460px;background:radial-gradient(circle,rgba(255,233,201,.6) 0%,rgba(255,233,201,.3) 40%,rgba(255,233,201,0) 72%);bottom:2%;right:-150px;animation-delay:-4s;}
 @keyframes drift{from{transform:translate(0,0)}to{transform:translate(40px,30px)}}
 
 /* 飘落花瓣/光点 */
@@ -136,6 +137,8 @@ label.slider-label{display:flex;justify-content:space-between;font-size:12px;col
 </head>
 <body>
 
+<video id="motionMp4" src="assets/fish-club-motion.mp4" preload="none" playsinline muted style="display:none"></video>
+
 <!-- ============ 控制面板（顶部常驻） ============ -->
 <aside class="panel" id="panel">
   <h2>邀请函定制台</h2>
@@ -192,9 +195,9 @@ label.slider-label{display:flex;justify-content:space-between;font-size:12px;col
       <div class="bg-gradient" id="bgGradient"></div>
       <img class="bg-img" id="bgImg" style="display:none" alt="">
     </div>
+    <div class="softlight"></div>
     <div class="bg-overlay"></div>
-    <div class="glow"><span></span><span></span></div>
-    <div class="petals" id="petals"></div>
+        <div class="petals" id="petals"></div>
 
     <div class="content">
       <div class="top-english editable" id="el_top" contenteditable="true" spellcheck="false">Every moment is like forever<br>No one can replace you</div>
@@ -414,7 +417,27 @@ function ensureImgDataURL(img){
 function restoreImgs(){
   document.querySelectorAll('img[data-orig]').forEach(img=>{img.src=img.dataset.orig;delete img.dataset.orig;});
 }
-async function snapshotScale(targetW){
+/* 把入场动画定格到指定时刻（用于逐帧取图） */
+const _animSaved=new Map();
+function seekAnim(t){
+  stage.classList.remove('anim'); void stage.offsetWidth; stage.classList.add('anim');
+  stage.querySelectorAll('*').forEach(el=>{
+    const cs=getComputedStyle(el);
+    if(cs.animationName&&cs.animationName!=='none'){
+      if(!_animSaved.has(el)) _animSaved.set(el,[el.style.animationDelay,el.style.animationPlayState]);
+      const own=(cs.animationDelay||'0s').split(',')[0].trim();
+      const ownSec=parseFloat(own)*(own.endsWith('ms')?0.001:1);
+      el.style.animationDelay=(ownSec-t)+'s';
+      el.style.animationPlayState='paused';
+    }
+  });
+}
+function restoreAnim(){
+  _animSaved.forEach((v,el)=>{el.style.animationDelay=v[0]||'';el.style.animationPlayState=v[1]||'';});
+  _animSaved.clear();
+  stage.classList.remove('anim'); void stage.offsetWidth; stage.classList.add('anim');
+}
+async function snapshotScale(targetW,opts={}){
   await Promise.all([...stage.querySelectorAll('img')].map(ensureImgDataURL));
   const r=stage.getBoundingClientRect();
   const scale=Math.min(3, Math.max(1, targetW/Math.max(1,r.width)));
@@ -423,9 +446,8 @@ async function snapshotScale(targetW){
       windowWidth:Math.round(r.width),windowHeight:Math.round(r.height),
       useCORS:true,backgroundColor:null,logging:false,
       onclone:(doc)=>{
-        /* html2canvas 不支持 filter:blur，导出时去掉光斑层，避免变成硬边圆块 */
-        doc.querySelectorAll('.glow').forEach(el=>el.remove());
-        doc.querySelectorAll('.bg-layer,.env-img,.seal-img').forEach(el=>{el.style.filter='none';});
+        /* html2canvas 不支持 CSS filter：去掉背景模糊滤镜；柔光球改为不参与导出（否则出现硬边色块） */
+        doc.querySelectorAll('.bg-layer').forEach(el=>{el.style.filter='none';});
       }});
   } finally { restoreImgs(); }
 }
@@ -491,7 +513,9 @@ function dataURLtoFile(dataURL,name){
 $('saveImgBtn').onclick=async()=>{
   const btn=$('saveImgBtn');btn.disabled=true;btn.textContent='正在生成图片…';
   try{
+    seekAnim(5.2);              /* 定格到动画结束后的稳定画面，保证与屏幕所见一致 */
     const canvas=await snapshotScale(1080);
+    restoreAnim();
     const dataURL=canvas.toDataURL('image/png');
     const img=new Image();img.src=dataURL;img.alt='邀请函图片';
     showResult({title:'邀请函图片已生成',tip:'长按图片即可保存到相册；也可点「分享」直接发到相册/发送给朋友。',
@@ -502,70 +526,51 @@ $('saveImgBtn').onclick=async()=>{
   btn.disabled=false;btn.textContent='保存邀请函图片';
 };
 
-/* ---------- 动效视频（不支持的浏览器降级为动图 GIF） ---------- */
-let recorder=null,chunks=[],recording=false,gifLibLoading=null;
+/* ---------- 动效视频：能录则录，不能录就用随页面打包的 mp4 ---------- */
+let recorder=null,chunks=[],recording=false;
 const supportsRec=()=> typeof MediaRecorder!=='undefined' && typeof stage.captureStream==='function';
-function loadScript(src){
-  return new Promise((res,rej)=>{
-    const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s);
-  });
-}
 function pickMime(){
-  const list=['video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
+  const list=['video/mp4','video/mp4;codecs=avc1','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
   for(const m of list){ try{ if(MediaRecorder.isTypeSupported(m)) return m; }catch(e){} }
   return '';
 }
-async function exportGif(){
-  const btn=$('recordBtn');btn.disabled=true;btn.textContent='正在生成动图…';
-  $('statusTip').textContent='当前浏览器不支持网页内录视频，已自动改用动图（GIF）导出，约需 10 秒。';
+function videoModal(blob,ext,note){
+  const type=blob.type||'video/mp4';
+  const url=URL.createObjectURL(blob);
+  const video=document.createElement('video');
+  video.src=url;video.controls=true;video.playsInline=true;video.autoplay=true;video.loop=true;video.muted=true;
+  showResult({title:'动效视频已生成',
+    tip:`（${ext.toUpperCase()}）点「分享」选“存储视频/保存到相册”即可存入相片；也可长按视频保存。${note||''}`,
+    node:video,file:new File([blob],`fish-club-motion.${ext}`,{type})});
+}
+/* 不支持网页内录制的手机（如 iPhone）：直接给随页面打包的整段 mp4 */
+async function bundledMp4(){
+  const btn=$('recordBtn');btn.disabled=true;btn.textContent='正在准备视频…';
+  $('statusTip').textContent='当前浏览器不支持网页内录制，正在载入已渲染好的整段动效视频（mp4）。';
   try{
-    if(!window.GIF){ if(!gifLibLoading) gifLibLoading=loadScript('https://fastly.jsdelivr.net/npm/gif.js@0.2.0/dist/gif.js'); await gifLibLoading; }
-    const workerSrc='https://fastly.jsdelivr.net/npm/gif.js@0.2.0/dist/gif.worker.js';
-    const workerBlob=URL.createObjectURL(new Blob([await (await fetch(workerSrc)).text()],{type:'text/javascript'}));
-    const TOTAL=10,GAP=500,W=360;
-    replay();
-    const shots=[];
-    for(let i=0;i<TOTAL;i++){
-      await new Promise(r=>setTimeout(r,GAP));
-      shots.push(await snapshotScale(W));
-    }
-    const h=Math.round(W*shots[0].height/shots[0].width);
-    const gif=new GIF({workers:2,quality:10,width:W,height:h,workerScript:workerBlob});
-    const tmp=document.createElement('canvas');tmp.width=W;tmp.height=h;
-    const ctx=tmp.getContext('2d');
-    shots.forEach(c=>{ ctx.clearRect(0,0,W,h); ctx.drawImage(c,0,0,W,h); gif.addFrame(ctx,{delay:GAP,copy:true}); });
-    const blob=await new Promise(res=>gif.on('finished',res).render());
-    const url=URL.createObjectURL(blob);
-    const img=new Image();img.src=url;img.alt='动效动图';
-    showResult({title:'动图已生成',tip:'长按动图可保存（部分相机会存成静态首帧），也可点「分享」发送。',
-      node:img,file:new File([blob],'fish-club-motion.gif',{type:'image/gif'})});
-    $('statusTip').textContent='动图已生成，可长按保存。';
+    const url=(document.getElementById('motionMp4')?.src)||'assets/fish-club-motion.mp4';
+    const blob=await (await fetch(url)).blob();
+    videoModal(new Blob([blob],{type:'video/mp4'}),'mp4','');
+    $('statusTip').textContent='视频已载入，点「分享」即可存入相册。';
   }catch(err){
-    showResult({title:'动图生成失败',tip:'可换成 Chrome 浏览器打开本页再试，或用手机自带「屏幕录制」录下入场动画。',node:document.createElement('div')});
-    $('statusTip').textContent='动图生成失败，建议用手机录屏。';
+    showResult({title:'视频载入失败',tip:'请用 Safari 或 Chrome 打开本页后重试；也可用手机自带「屏幕录制」录下本页动效。',node:document.createElement('div')});
   }
   btn.disabled=false;btn.textContent='生成动效视频';
 }
 $('recordBtn').onclick=async()=>{
   const btn=$('recordBtn');
   if(recording&&recorder){recorder.stop();return;}
-  if(!supportsRec()){ return exportGif(); }
-  const mime=pickMime();
-  if(!mime){ return exportGif(); }
+  const mime=supportsRec()?pickMime():'';
+  if(!mime){ return bundledMp4(); }
   const stream=stage.captureStream(30);
   chunks=[];
   recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:8_000_000});
   recorder.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
   recorder.onstop=()=>{
     recording=false;
-    const type=mime.split(';')[0];
-    const blob=new Blob(chunks,{type});
+    const type=(mime.split(';')[0])||'video/webm';
     const ext=type.includes('mp4')?'mp4':'webm';
-    const url=URL.createObjectURL(blob);
-    const video=document.createElement('video');
-    video.src=url;video.controls=true;video.playsInline=true;video.autoplay=true;video.loop=true;video.muted=true;
-    showResult({title:'动效视频已生成',tip:`格式 ${ext.toUpperCase()}；点「分享」可存入相册，或长按视频保存。`,
-      node:video,file:new File([blob],`fish-club-motion.${ext}`,{type})});
+    videoModal(new Blob(chunks,{type}),ext,'');
     btn.textContent='生成动效视频';
     $('statusTip').textContent='视频已生成，可在弹层里预览、分享或保存。';
   };
