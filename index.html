@@ -34,7 +34,7 @@ body{display:block;overflow-y:auto;overflow-x:hidden;}
 .bg-overlay{position:absolute;inset:0;background:radial-gradient(120% 80% at 50% 20%,rgba(255,255,255,.10),transparent 60%),linear-gradient(180deg,rgba(0,0,0,.08),rgba(0,0,0,.18));}
 
 /* 漂浮光斑 */
-.softlight{position:absolute;inset:0;pointer-events:none;background:linear-gradient(135deg,rgba(255,255,255,.40) 0%,rgba(255,255,255,.16) 22%,rgba(255,255,255,0) 46%),linear-gradient(315deg,rgba(255,232,198,.34) 0%,rgba(255,232,198,.12) 26%,rgba(255,232,198,0) 52%);}
+.softlight{position:absolute;inset:0;pointer-events:none;background:linear-gradient(135deg,rgba(255,255,255,.30) 0%,rgba(255,255,255,.12) 22%,rgba(255,255,255,0) 46%),linear-gradient(315deg,rgba(255,232,198,.34) 0%,rgba(255,232,198,.12) 26%,rgba(255,232,198,0) 52%);}
 .glow{position:absolute;inset:0;overflow:hidden;pointer-events:none;}
 .glow span{position:absolute;border-radius:50%;animation:drift 12s ease-in-out infinite alternate;}
 .glow span:nth-child(1){width:520px;height:520px;background:radial-gradient(circle,rgba(255,255,255,.55) 0%,rgba(255,255,255,.28) 38%,rgba(255,255,255,0) 70%);top:-160px;left:-140px;}
@@ -448,6 +448,12 @@ async function snapshotScale(targetW,opts={}){
       onclone:(doc)=>{
         /* html2canvas 不支持 CSS filter：去掉背景模糊滤镜；柔光球改为不参与导出（否则出现硬边色块） */
         doc.querySelectorAll('.bg-layer').forEach(el=>{el.style.filter='none';});
+        /* 飘落花瓣位置随机，导出时定格常压在文字上，故不参与导出 */
+        doc.querySelectorAll('.petals').forEach(el=>{el.remove();});
+        /* 屏幕上的暗部叠加在导出里偏灰雾，减弱一档 */
+        doc.querySelectorAll('.bg-overlay').forEach(el=>{
+          el.style.background='radial-gradient(120% 80% at 50% 18%,rgba(255,255,255,.06),transparent 62%)';
+        });
       }});
   } finally { restoreImgs(); }
 }
